@@ -1,20 +1,23 @@
 "use client";
 
-import React, { useRef, useState, useEffect, forwardRef, useImperativeHandle } from "react";
+import React, { useRef, useState, useEffect } from "react";
+import Image from "next/image";
+import gsap from "gsap";
+import ScrollTrigger from "gsap/ScrollTrigger";
+import { ToolCard } from "./ui/ToolCard";
 import "../styles/workshop-store.css";
+
+gsap.registerPlugin(ScrollTrigger);
 
 // ─────────────────────────────────────────────────────────────
 // WorkshopStore — self-contained scroll-animated section
 // ─────────────────────────────────────────────────────────────
 
 export interface WorkshopStoreProps {
+  isMobile?: boolean;
 }
 
-export interface WorkshopStoreHandle {
-  update: (progress: number) => void;
-}
-
-const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props, ref) => {
+const WorkshopStore: React.FC<WorkshopStoreProps> = ({ isMobile }) => {
   // ── Refs for direct DOM style mutations (no React re-render on scroll) ──
   const containerRef = useRef<HTMLDivElement>(null);
   const storeDetailsRef = useRef<HTMLDivElement>(null);
@@ -24,99 +27,97 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
 
   // ── State ──
   const [activeCard, setActiveCard] = useState<string | null>(null);
-  const [isMobile, setIsMobile] = useState(false);
 
-  // ── Detect mobile ──
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth <= 1024);
-    check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
-  }, []);
+    const st = ScrollTrigger.create({
+      trigger: ".homepage-wrapper",
+      start: "top top",
+      end: "bottom bottom",
+      onUpdate: (self) => {
+        const progress = self.progress;
+        let slideOffset = 100; // vh — starts offscreen bottom
+        let opacity = 0;
+        let revealPct = 0;
 
-  // Expose the update function to parent components to trigger 60fps animations
-  useImperativeHandle(ref, () => ({
-    update: (progress: number) => {
-      let slideOffset = 100; // vh — starts offscreen bottom
-      let opacity = 0;
-      let revealPct = 0;
-
-      // Adjusted scroll ranges for Motovillage timeline (interchanged, now at 0.61905 -> 0.72):
-      //   0.61905 → 0.64286 : slide in (enter)
-      //   0.64286 → 0.72 : visible + image reveal
-      //   0.72 → 0.74381 : slide out (exit)
-      if (isMobile) {
-        if (progress > 0.61905) {
-          if (progress <= 0.64286) {
-            const t = (progress - 0.61905) / 0.02381;
-            const easeT = t * t * (3 - 2 * t); // Smoothstep easing
-            slideOffset = 100 - 100 * easeT;
-            opacity = easeT;
-            revealPct = 0;
-          } else {
-            const scrollT = Math.min(1, (progress - 0.64286) / (0.91 - 0.64286));
-            slideOffset = -scrollT * 300;
-            opacity = slideOffset < 0 ? 1 : Math.max(0, 1 - slideOffset / 100);
-            revealPct = Math.max(0, Math.min(100, scrollT * 600)); // Reveal faster on scroll
+        // Adjusted scroll ranges for Motovillage timeline (interchanged, now at 0.61905 -> 0.72):
+        //   0.61905 → 0.64286 : slide in (enter)
+        //   0.64286 → 0.72 : visible + image reveal
+        //   0.72 → 0.74381 : slide out (exit)
+        if (isMobile) {
+          if (progress > 0.61905) {
+            if (progress <= 0.64286) {
+              const t = (progress - 0.61905) / 0.02381;
+              const easeT = t * t * (3 - 2 * t); // Smoothstep easing
+              slideOffset = 100 - 100 * easeT;
+              opacity = easeT;
+              revealPct = 0;
+            } else {
+              const scrollT = Math.min(1, (progress - 0.64286) / (0.91 - 0.64286));
+              slideOffset = -scrollT * 300;
+              opacity = slideOffset < 0 ? 1 : Math.max(0, 1 - slideOffset / 100);
+              revealPct = Math.max(0, Math.min(100, scrollT * 600)); // Reveal faster on scroll
+            }
+          }
+        } else {
+          if (progress > 0.61905) {
+            if (progress <= 0.64286) {
+              const t = (progress - 0.61905) / 0.02381;
+              const easeT = t * t * (3 - 2 * t); // Smoothstep easing
+              slideOffset = 100 - 100 * easeT;
+              opacity = easeT;
+            } else if (progress <= 0.72) {
+              slideOffset = 0;
+              opacity = 1;
+              revealPct = Math.max(0, Math.min(100, ((progress - 0.64286) / 0.07714) * 100));
+            } else if (progress <= 0.74381) {
+              const t = (progress - 0.72) / 0.02381;
+              const easeT = t * t * (3 - 2 * t); // Smoothstep easing
+              slideOffset = -100 * easeT;
+              opacity = 1 - easeT;
+              revealPct = 100;
+            } else {
+              slideOffset = -100;
+              opacity = 0;
+              revealPct = 100;
+            }
           }
         }
-      } else {
-        if (progress > 0.61905) {
-          if (progress <= 0.64286) {
-            const t = (progress - 0.61905) / 0.02381;
-            const easeT = t * t * (3 - 2 * t); // Smoothstep easing
-            slideOffset = 100 - 100 * easeT;
-            opacity = easeT;
-          } else if (progress <= 0.72) {
-            slideOffset = 0;
-            opacity = 1;
-            revealPct = Math.max(0, Math.min(100, ((progress - 0.64286) / 0.07714) * 100));
-          } else if (progress <= 0.74381) {
-            const t = (progress - 0.72) / 0.02381;
-            const easeT = t * t * (3 - 2 * t); // Smoothstep easing
-            slideOffset = -100 * easeT;
-            opacity = 1 - easeT;
-            revealPct = 100;
-          } else {
-            slideOffset = -100;
-            opacity = 0;
-            revealPct = 100;
-          }
+
+        const storeDetailsSlide = (slideOffset / 100) * 30;
+
+        if (containerRef.current) {
+          containerRef.current.style.transform = `translateY(${slideOffset}vh)`;
+          containerRef.current.style.opacity = `${opacity}`;
+          containerRef.current.style.pointerEvents = opacity > 0.05 ? "auto" : "none";
+          containerRef.current.style.visibility = opacity > 0.01 ? "visible" : "hidden";
+        }
+
+        if (storeDetailsRef.current) {
+          storeDetailsRef.current.style.opacity = `${opacity}`;
+          storeDetailsRef.current.style.transform = isMobile
+            ? `translateY(${slideOffset * 0.3}px)`
+            : `translateX(${-storeDetailsSlide}px)`;
+        }
+
+        if (storeGridRef.current) {
+          storeGridRef.current.style.opacity = `${opacity}`;
+          storeGridRef.current.style.transform = isMobile
+            ? `translateY(${slideOffset * 0.3}px)`
+            : `translateX(${storeDetailsSlide}px)`;
+        }
+
+        if (revealedImgRef.current) {
+          revealedImgRef.current.style.clipPath = `polygon(0 0, ${revealPct}% 0, ${revealPct}% 100%, 0 100%)`;
+        }
+
+        if (revealerBarRef.current) {
+          revealerBarRef.current.style.left = `${revealPct}%`;
         }
       }
+    });
 
-      const storeDetailsSlide = (slideOffset / 100) * 30;
-
-      if (containerRef.current) {
-        containerRef.current.style.transform = `translateY(${slideOffset}vh)`;
-        containerRef.current.style.opacity = `${opacity}`;
-        containerRef.current.style.pointerEvents = opacity > 0.05 ? "auto" : "none";
-        containerRef.current.style.visibility = opacity > 0.01 ? "visible" : "hidden";
-      }
-
-      if (storeDetailsRef.current) {
-        storeDetailsRef.current.style.opacity = `${opacity}`;
-        storeDetailsRef.current.style.transform = isMobile
-          ? `translateY(${slideOffset * 0.3}px)`
-          : `translateX(${-storeDetailsSlide}px)`;
-      }
-
-      if (storeGridRef.current) {
-        storeGridRef.current.style.opacity = `${opacity}`;
-        storeGridRef.current.style.transform = isMobile
-          ? `translateY(${slideOffset * 0.3}px)`
-          : `translateX(${storeDetailsSlide}px)`;
-      }
-
-      if (revealedImgRef.current) {
-        revealedImgRef.current.style.clipPath = `polygon(0 0, ${revealPct}% 0, ${revealPct}% 100%, 0 100%)`;
-      }
-
-      if (revealerBarRef.current) {
-        revealerBarRef.current.style.left = `${revealPct}%`;
-      }
-    }
-  }), [isMobile]);
+    return () => st.kill();
+  }, [isMobile]);
 
   return (
     <div
@@ -163,7 +164,7 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
           <span
             style={{
               fontSize: "0.75rem",
-              color: "var(--color-orange)",
+              color: "var(--brand-orange)",
               fontFamily: "var(--font-mono)",
               letterSpacing: "3px",
               fontWeight: 800,
@@ -176,13 +177,13 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
               fontSize: "2.4rem",
               fontWeight: 900,
               textTransform: "uppercase",
-              color: "var(--color-white)",
+              color: "var(--text-primary)",
               margin: "5px 0 15px 0",
               lineHeight: 1.1,
               letterSpacing: "-0.5px",
             }}
           >
-            Workshop <span style={{ color: "var(--color-orange)" }}>Store</span>
+            Workshop <span style={{ color: "var(--brand-orange)" }}>Store</span>
           </h2>
           <p style={{ fontSize: "0.95rem", color: "rgba(255, 255, 255, 0.6)", lineHeight: "1.6", margin: 0 }}>
             Our state-of-the-art diagnostic and mechanical parts store. Motor Village houses
@@ -195,7 +196,6 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
         <div style={{ display: "flex", flexDirection: "column", gap: "12px", margin: "15px 0", flex: 1, justifyContent: "center" }}>
           {/* Card 1 — ECU Diagnostics */}
           <ToolCard
-            id="ecu"
             active={activeCard === "ecu"}
             onToggle={() => setActiveCard(activeCard === "ecu" ? null : "ecu")}
             icon={
@@ -210,7 +210,6 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
 
           {/* Card 2 — Performance Upgrades */}
           <ToolCard
-            id="upgrades"
             active={activeCard === "upgrades"}
             onToggle={() => setActiveCard(activeCard === "upgrades" ? null : "upgrades")}
             icon={
@@ -226,7 +225,6 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
 
           {/* Card 3 — Precision Tools */}
           <ToolCard
-            id="tools"
             active={activeCard === "tools"}
             onToggle={() => setActiveCard(activeCard === "tools" ? null : "tools")}
             icon={
@@ -257,12 +255,12 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
         }}
       >
         {/* Base image */}
-        <img
+        <Image
           src="/workshopstore.png"
           alt="Workshop Store"
+          fill
+          sizes="(max-width: 1024px) 100vw, 50vw"
           style={{
-            width: "100%",
-            height: "100%",
             objectFit: "cover",
             position: "absolute",
             top: 0,
@@ -272,13 +270,13 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
         />
 
         {/* Overlay image — revealed by clip-path */}
-        <img
+        <Image
           ref={revealedImgRef}
           src="/workshopstoreA.png"
           alt="Workshop Store Details"
+          fill
+          sizes="(max-width: 1024px) 100vw, 50vw"
           style={{
-            width: "100%",
-            height: "100%",
             objectFit: "cover",
             position: "absolute",
             top: 0,
@@ -298,8 +296,8 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
             left: "0%",
             width: "2px",
             height: "100%",
-            background: "var(--color-orange)",
-            boxShadow: "0 0 15px var(--color-orange), 0 0 30px var(--color-orange)",
+            background: "var(--brand-orange)",
+            boxShadow: "0 0 15px var(--brand-orange), 0 0 30px var(--brand-orange)",
             zIndex: 3,
             pointerEvents: "none",
             willChange: "left",
@@ -309,92 +307,6 @@ const WorkshopStore = forwardRef<WorkshopStoreHandle, WorkshopStoreProps>((props
       </div>
     </div>
   );
-});
+};
 
-WorkshopStore.displayName = "WorkshopStore";
 export default WorkshopStore;
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ToolCard — reusable accordion card sub-component
-// ─────────────────────────────────────────────────────────────────────────────
-interface ToolCardProps {
-  id: string;
-  active: boolean;
-  onToggle: () => void;
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-  detail: string;
-}
-
-function ToolCard({ active, onToggle, icon, title, subtitle, detail }: ToolCardProps) {
-  return (
-    <div
-      className={`store-tool-card ${active ? "active" : ""}`}
-      onClick={onToggle}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "10px",
-        padding: "12px 16px",
-        borderRadius: "12px",
-        background: active ? "rgba(255,90,0,0.05)" : "rgba(255,255,255,0.02)",
-        border: active ? "1px solid var(--color-orange)" : "1px solid rgba(255,255,255,0.04)",
-        cursor: "pointer",
-        transition: "all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1)",
-        boxShadow: active ? "0 0 20px rgba(255,90,0,0.1)" : "none",
-      }}
-    >
-      <div style={{ display: "flex", gap: "15px", alignItems: "center" }}>
-        <div
-          style={{
-            color: "var(--color-orange)",
-            background: "rgba(255,90,0,0.1)",
-            borderRadius: "8px",
-            padding: "8px",
-            display: "flex",
-            transition: "transform 0.3s ease",
-          }}
-        >
-          {icon}
-        </div>
-        <div style={{ flex: 1 }}>
-          <h4 style={{ margin: "0 0 2px 0", color: "#fff", fontSize: "1.02rem", fontWeight: 700 }}>
-            {title}
-          </h4>
-          <p style={{ margin: 0, color: "rgba(255,255,255,0.4)", fontSize: "0.82rem" }}>
-            {subtitle}
-          </p>
-        </div>
-        <div
-          style={{
-            transform: active ? "rotate(180deg)" : "rotate(0deg)",
-            transition: "transform 0.3s ease",
-            color: "var(--color-orange)",
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </div>
-      </div>
-
-      <div
-        style={{
-          maxHeight: active ? "120px" : "0px",
-          opacity: active ? 1 : 0,
-          overflow: "hidden",
-          transition: "all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1)",
-          fontSize: "0.85rem",
-          color: "rgba(255,255,255,0.7)",
-          lineHeight: "1.5",
-          paddingLeft: "45px",
-        }}
-      >
-        <div style={{ paddingTop: "8px", borderTop: "1px solid rgba(255,255,255,0.05)" }}>
-          {detail}
-        </div>
-      </div>
-    </div>
-  );
-}

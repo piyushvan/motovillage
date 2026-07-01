@@ -1,7 +1,12 @@
 import MainLayoutWrapper from "../components/MainLayoutWrapper";
 import { logoPaths } from "../components/logoData";
+import ErrorBoundary from "../components/ErrorBoundary";
 
 export default function Home() {
-  return <MainLayoutWrapper logoPaths={logoPaths} />;
+  return (
+    <ErrorBoundary>
+      <MainLayoutWrapper logoPaths={logoPaths} />
+    </ErrorBoundary>
+  );
 }
 

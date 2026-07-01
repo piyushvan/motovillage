@@ -2,35 +2,9 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
+import { parseColorToRgb } from "../utils/mathUtils";
 
-const parseColorToRgb = (colorStr: string): { r: number; g: number; b: number } => {
-  if (!colorStr) return { r: 255, g: 255, b: 255 };
-  const cleanColor = colorStr.trim();
-  if (cleanColor.startsWith("#")) {
-    let hex = cleanColor.substring(1);
-    if (hex.length === 3) {
-      hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
-    }
-    const num = parseInt(hex, 16);
-    if (isNaN(num)) return { r: 255, g: 255, b: 255 };
-    return {
-      r: (num >> 16) & 255,
-      g: (num >> 8) & 255,
-      b: num & 255,
-    };
-  }
-  if (cleanColor.startsWith("rgb")) {
-    const match = cleanColor.match(/\d+/g);
-    if (match && match.length >= 3) {
-      return {
-        r: parseInt(match[0], 10),
-        g: parseInt(match[1], 10),
-        b: parseInt(match[2], 10),
-      };
-    }
-  }
-  return { r: 255, g: 255, b: 255 };
-};
+
 
 interface PathData {
   d: string;
@@ -40,11 +14,8 @@ interface PathData {
 
 interface PremiumLoaderProps {
   paths: PathData[];
-  onTransitionStart: () => void;
   onComplete: () => void;
-  isUnlocked: boolean;
-  onUnlock: () => void;
-  preloadProgress: number;
+  preloadProgressRef: React.MutableRefObject<number>;
 }
 
 interface Particle {
@@ -74,39 +45,59 @@ interface Particle {
 
 export default function PremiumLoader({
   paths,
-  onTransitionStart,
   onComplete,
-  isUnlocked,
-  onUnlock,
-  preloadProgress,
+  preloadProgressRef,
 }: PremiumLoaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const [sceneText, setSceneText] = useState("Every Machine Has A Story");
-  const [hasStarted, setHasStarted] = useState(true);
   // Particle Engine Variables
   const particlesRef = useRef<Particle[]>([]);
   const animationFrameRef = useRef<number | null>(null);
   const timelineRef = useRef<gsap.core.Timeline | null>(null);
 
-  const progressRef = useRef(preloadProgress);
   const hasPausedForLoadingRef = useRef(false);
+  
+  const progressTextRef = useRef<HTMLDivElement>(null);
+  const progressBarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    progressRef.current = preloadProgress;
-    if (preloadProgress === 100 && hasPausedForLoadingRef.current && timelineRef.current) {
-      hasPausedForLoadingRef.current = false;
-      gsap.set(containerRef.current, { background: "transparent" });
-      timelineRef.current.play();
-    }
-  }, [preloadProgress]);
+    // Check loading progress on each GSAP frame instead of React render
+    const updateProgress = () => {
+      const p = preloadProgressRef.current;
+      
+      if (progressTextRef.current) {
+         progressTextRef.current.innerText = `Initializing System... ${Math.round(p)}%`;
+      }
+      
+      if (progressBarRef.current) {
+        gsap.to(progressBarRef.current, { width: `${p}%`, duration: 0.5 });
+      }
+
+      if (p === 100 && hasPausedForLoadingRef.current && timelineRef.current) {
+        hasPausedForLoadingRef.current = false;
+        gsap.set(containerRef.current, { background: "transparent" });
+        timelineRef.current.play();
+      }
+    };
+    
+    gsap.ticker.add(updateProgress);
+    return () => gsap.ticker.remove(updateProgress);
+  }, [preloadProgressRef]);
 
   const logoPointsRef = useRef<{ x: number; y: number; color: string; r: number; g: number; b: number }[]>([]);
 
   // Scan light animation variable
-  const scanXRef = useRef<number>(-200);
+
   const brushOpacityRef = useRef<number>(0);
   const bgOrangeProgressRef = useRef<number>(0);
   const bgBlackProgressRef = useRef<number>(0);
@@ -118,10 +109,6 @@ export default function PremiumLoader({
   // Cache for SVG path lengths
   const pathLengthsRef = useRef<Map<SVGPathElement, number>>(new Map());
 
-  const onUnlockRef = useRef(onUnlock);
-  useEffect(() => {
-    onUnlockRef.current();
-  }, []);
 
   useEffect(() => {
     // Resize handler
@@ -161,19 +148,17 @@ export default function PremiumLoader({
 
   // Pre-measure all path lengths once to avoid layout thrashing during animation
   useEffect(() => {
-    if (hasStarted) {
-      const timer = setTimeout(() => {
-        const pathEls = svgRef.current?.querySelectorAll(".logo-vector-path");
-        if (pathEls) {
-          pathEls.forEach((el) => {
-            const path = el as SVGPathElement;
-            pathLengthsRef.current.set(path, path.getTotalLength());
-          });
-        }
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [hasStarted]);
+    const timer = setTimeout(() => {
+      const pathEls = svgRef.current?.querySelectorAll(".logo-vector-path");
+      if (pathEls) {
+        pathEls.forEach((el) => {
+          const path = el as SVGPathElement;
+          pathLengthsRef.current.set(path, path.getTotalLength());
+        });
+      }
+    }, 100);
+    return () => clearTimeout(timer);
+  }, []);
 
 
 
@@ -181,70 +166,65 @@ export default function PremiumLoader({
   const sampleSVGPoints = () => {
     if (!svgRef.current || logoPointsRef.current.length > 0) return;
 
-    const pathEls = svgRef.current.querySelectorAll("path");
+    const pathEls = Array.from(svgRef.current.querySelectorAll("path"));
+    let currentIndex = 0;
     const points: { x: number; y: number; color: string; r: number; g: number; b: number }[] = [];
 
-    pathEls.forEach((pathEl) => {
-      const length = pathEl.getTotalLength();
-      if (length < 2) return;
+    const processChunk = () => {
+      if (!isMountedRef.current) return;
+      const endTime = performance.now() + 10; // Max 10ms per frame to prevent jank
 
-      const idxAttr = pathEl.getAttribute("data-index");
-      const idx = idxAttr !== null ? parseInt(idxAttr, 10) : -1;
-      const fill = (idx !== -1 ? paths[idx]?.fill : null) || "#FFFFFF";
-      const rgb = parseColorToRgb(fill);
+      while (currentIndex < pathEls.length && performance.now() < endTime) {
+        const pathEl = pathEls[currentIndex];
+        const length = pathEl.getTotalLength();
 
-      // Parse transform translate
-      let tx = 0, ty = 0;
-      const transform = pathEl.getAttribute("transform");
-      if (transform) {
-        const match = transform.match(/translate\(([^,)]+)(?:[\s,]+([^)]+))?\)/);
-        if (match) {
-          tx = parseFloat(match[1]);
-          ty = match[2] ? parseFloat(match[2]) : 0;
+        if (length >= 2) {
+          const idxAttr = pathEl.getAttribute("data-index");
+          const idx = idxAttr !== null ? parseInt(idxAttr, 10) : -1;
+          const fill = (idx !== -1 ? paths[idx]?.fill : null) || "#FFFFFF";
+          const rgb = parseColorToRgb(fill);
+
+          // Parse transform translate
+          let tx = 0, ty = 0;
+          const transform = pathEl.getAttribute("transform");
+          if (transform) {
+            const match = transform.match(/translate\(([^,)]+)(?:[\s,]+([^)]+))?\)/);
+            if (match) {
+              tx = parseFloat(match[1]);
+              ty = match[2] ? parseFloat(match[2]) : 0;
+            }
+          }
+
+          // Sample points along path
+          const spacing = 22; // px spacing (optimized for smoother performance)
+          const numSamples = Math.max(8, Math.floor(length / spacing));
+          for (let i = 0; i <= numSamples; i++) {
+            const progress = i / numSamples;
+            const pt = pathEl.getPointAtLength(progress * length);
+            points.push({
+              x: pt.x + tx,
+              y: pt.y + ty + 724,
+              color: fill,
+              r: rgb.r,
+              g: rgb.g,
+              b: rgb.b,
+            });
+          }
         }
+        currentIndex++;
       }
 
-      // Sample points along path
-      const spacing = 22; // px spacing (optimized for smoother performance)
-      const numSamples = Math.max(8, Math.floor(length / spacing));
-      for (let i = 0; i <= numSamples; i++) {
-        const progress = i / numSamples;
-        const pt = pathEl.getPointAtLength(progress * length);
-        points.push({
-          x: pt.x + tx,
-          y: pt.y + ty + 724,
-          color: fill,
-          r: rgb.r,
-          g: rgb.g,
-          b: rgb.b,
-        });
-      }
-    });
-
-    logoPointsRef.current = points;
-  };
-
-  useEffect(() => {
-    if (hasStarted) {
-      // Trigger SVG point sampling
-      sampleSVGPoints();
-
-      // Start Particle loop
-      startParticleSystem();
-
-      // Start GSAP cinematic timeline
-      startCinematicTimeline();
-    }
-
-    return () => {
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-      if (timelineRef.current) {
-        timelineRef.current.kill();
+      if (currentIndex < pathEls.length) {
+        requestAnimationFrame(processChunk);
+      } else {
+        logoPointsRef.current = points; // Assign when fully finished
       }
     };
-  }, [hasStarted]);
+
+    requestAnimationFrame(processChunk);
+  };
+
+
 
   const startParticleSystem = () => {
     const canvas = canvasRef.current;
@@ -257,6 +237,7 @@ export default function PremiumLoader({
     // Dust particles removed per user request
 
     particlesRef.current = particles;
+    const TWO_PI = Math.PI * 2;
 
     const renderLoop = () => {
       if (!canvas || !ctx) return;
@@ -396,7 +377,12 @@ export default function PremiumLoader({
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        if (!p.active) continue;
+        if (!p.active) {
+          particles[i] = particles[particles.length - 1];
+          particles.pop();
+          i--;
+          continue;
+        }
 
         if (p.type === "dust") {
           // Soft ambient floating
@@ -410,7 +396,7 @@ export default function PremiumLoader({
 
           ctx.fillStyle = p.color;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, p.size, 0, TWO_PI);
           ctx.fill();
         } else if (p.type === "spark") {
           // Spark physics
@@ -448,7 +434,7 @@ export default function PremiumLoader({
 
           ctx.fillStyle = `rgba(${p.r},${p.g},${p.b},${p.alpha})`;
           ctx.beginPath();
-          ctx.arc(projX, projY, projSize, 0, Math.PI * 2);
+          ctx.arc(projX, projY, projSize, 0, TWO_PI);
           ctx.fill();
         } else if (p.type === "assemble") {
           // Particles flying into home page elements
@@ -468,13 +454,10 @@ export default function PremiumLoader({
 
           ctx.fillStyle = `rgba(${p.r},${p.g},${p.b},${p.alpha})`;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, p.size, 0, TWO_PI);
           ctx.fill();
         }
       }
-
-      // Keep particle array clean and fast by removing inactive particles
-      particlesRef.current = particles.filter((p) => p.active);
 
       animationFrameRef.current = requestAnimationFrame(renderLoop);
     };
@@ -660,7 +643,7 @@ export default function PremiumLoader({
     // 2 second pause after Scene 4 (9.0s + 2.0s duration + 2.0s pause = 13.0s)
     // If frames are not fully loaded (100%), pause and wait until loading hits 100%
     tl.add(() => {
-      if (progressRef.current < 100) {
+      if (preloadProgressRef.current < 100) {
         tl.pause();
         hasPausedForLoadingRef.current = true;
       } else {
@@ -709,6 +692,27 @@ export default function PremiumLoader({
     return Math.min(maxW / 2172, maxH / 2172);
   };
 
+  useEffect(() => {
+    // Trigger SVG point sampling
+    sampleSVGPoints();
+
+    // Start Particle loop
+    startParticleSystem();
+
+    // Start GSAP cinematic timeline
+    startCinematicTimeline();
+
+    return () => {
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
+      }
+      if (timelineRef.current) {
+        timelineRef.current.kill();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div
       ref={containerRef}
@@ -731,6 +735,7 @@ export default function PremiumLoader({
       {/* 1. Canvas for high-performance particle engine & linear light scan */}
       <canvas
         ref={canvasRef}
+        aria-hidden="true"
         style={{
           position: "absolute",
           top: 0,
@@ -771,6 +776,7 @@ export default function PremiumLoader({
           {/* Inline SVG rendering logo paths inside a round emblem */}
           <svg
             ref={svgRef}
+            aria-hidden="true"
             viewBox="0 0 2172 2172"
             width="100%"
             height="100%"
@@ -812,7 +818,7 @@ export default function PremiumLoader({
               cy="1086"
               r="1050"
               fill="#FFFFFF"
-              stroke="#F26522"
+              stroke="var(--brand-orange)"
               strokeWidth="14"
               style={{
                 opacity: 0,
@@ -897,14 +903,23 @@ export default function PremiumLoader({
         </div>
 
         {/* Preload Progress Indicator */}
-        {preloadProgress < 100 && (
+        <div
+          style={{
+            position: "absolute",
+            bottom: "7%",
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: "300px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: "10px",
+            visibility: preloadProgressRef.current < 100 ? "visible" : "hidden" // Initially visible if not complete
+          }}
+        >
           <div
+            ref={progressTextRef}
             style={{
-              position: "absolute",
-              bottom: "7%",
-              left: 0,
-              width: "100%",
-              textAlign: "center",
               fontFamily: "var(--font-mono), monospace",
               color: "rgba(255, 255, 255, 0.3)",
               fontSize: "0.75rem",
@@ -912,9 +927,16 @@ export default function PremiumLoader({
               textTransform: "uppercase",
             }}
           >
-            Initializing System... {preloadProgress}%
+            Initializing System... {Math.round(preloadProgressRef.current)}%
           </div>
-        )}
+          
+          <div style={{ width: "100%", height: "2px", background: "rgba(255,255,255,0.1)", borderRadius: "2px" }}>
+            <div 
+              ref={progressBarRef}
+              style={{ width: `${preloadProgressRef.current}%`, height: "100%", background: "var(--brand-orange)", borderRadius: "2px" }} 
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

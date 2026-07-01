@@ -1,7 +1,12 @@
 "use client";
 
-import React, { useRef, useState, useEffect, forwardRef, useImperativeHandle } from "react";
+import React, { useRef, useState, useEffect } from "react";
+import Image from "next/image";
+import gsap from "gsap";
+import ScrollTrigger from "gsap/ScrollTrigger";
 import "../styles/gallery-section.css";
+
+gsap.registerPlugin(ScrollTrigger);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Gallery data — premium high-quality image paths from /public
@@ -15,39 +20,29 @@ const galleryData = [
 ];
 
 export interface GallerySectionProps {
+  isMobile?: boolean;
 }
 
-export interface GallerySectionHandle {
-  update: (progress: number) => void;
-}
-
-const GallerySection = forwardRef<GallerySectionHandle, GallerySectionProps>((props, ref) => {
+const GallerySection: React.FC<GallerySectionProps> = ({ isMobile }) => {
   // ── Refs ──────────────────────────────────────────────────────────────────
   const containerRef = useRef<HTMLDivElement>(null);
+  const isVisibleRef = useRef(false);
 
   // ── State ─────────────────────────────────────────────────────────────────
   const [activeIdx, setActiveIdx] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
-  const [isMobile, setIsMobile] = useState(false);
 
   // ── Drag refs (no re-render needed) ───────────────────────────────────────
   const dragStartRef = useRef<number | null>(null);
   const isDraggingRef = useRef(false);
 
-  // ── Mobile detection ──────────────────────────────────────────────────────
-  useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth <= 1024);
-    check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
-  }, []);
-
   // ── Auto-rotation ─────────────────────────────────────────────────────────
   useEffect(() => {
-    if (isHovered) return;
     const interval = setInterval(() => {
-      setActiveIdx((prev) => (prev + 1) % galleryData.length);
+      if (!isHovered && isVisibleRef.current) {
+        setActiveIdx((prev) => (prev + 1) % galleryData.length);
+      }
     }, 1500);
     return () => clearInterval(interval);
   }, [isHovered]);
@@ -70,67 +65,76 @@ const GallerySection = forwardRef<GallerySectionHandle, GallerySectionProps>((pr
     return () => window.removeEventListener("keydown", onKey);
   }, [lightboxImg]);
 
-  // ── Expose update method imperatively to avoid React re-renders ──
-  useImperativeHandle(ref, () => ({
-    update: (progress: number) => {
-      let slideOffset = 100; // vh
-      let opacity = 0;
+  useEffect(() => {
+    const st = ScrollTrigger.create({
+      trigger: ".homepage-wrapper",
+      start: "top top",
+      end: "bottom bottom",
+      onUpdate: (self) => {
+        const progress = self.progress;
+        let slideOffset = 100; // vh
+        let opacity = 0;
 
-      // Gallery section scroll progress range: 0.79619 to 0.91
-      if (isMobile) {
-        if (progress > 0.61905) {
-          if (progress <= 0.64286) {
+        // Gallery section scroll progress range: 0.79619 to 0.91
+        if (isMobile) {
+          if (progress > 0.61905) {
+            if (progress <= 0.64286) {
+              slideOffset = 100;
+              opacity = 0;
+            } else {
+              const scrollT = Math.min(1, (progress - 0.64286) / (0.91 - 0.64286));
+              slideOffset = 200 - scrollT * 300;
+              opacity = slideOffset < 0 ? 1 : Math.max(0, 1 - slideOffset / 100);
+            }
+          } else {
             slideOffset = 100;
             opacity = 0;
-          } else {
-            const scrollT = Math.min(1, (progress - 0.64286) / (0.91 - 0.64286));
-            slideOffset = 200 - scrollT * 300;
-            opacity = slideOffset < 0 ? 1 : Math.max(0, 1 - slideOffset / 100);
           }
         } else {
-          slideOffset = 100;
-          opacity = 0;
-        }
-      } else {
-        if (progress > 0.79619) {
-          if (progress <= 0.82) {
-            const t = (progress - 0.79619) / 0.02381;
-            const easeT = t * t * (3 - 2 * t); // Smoothstep easing
-            slideOffset = 100 - 100 * easeT;
-            opacity = easeT;
-          } else if (progress <= 0.886) {
-            slideOffset = 0;
-            opacity = 1;
-          } else if (progress <= 0.91) {
-            const t = (progress - 0.886) / 0.024;
-            const easeT = t * t * (3 - 2 * t); // Smoothstep easing
-            slideOffset = -100 * easeT;
-            opacity = 1 - easeT;
+          if (progress > 0.79619) {
+            if (progress <= 0.82) {
+              const t = (progress - 0.79619) / 0.02381;
+              const easeT = t * t * (3 - 2 * t); // Smoothstep easing
+              slideOffset = 100 - 100 * easeT;
+              opacity = easeT;
+            } else if (progress <= 0.886) {
+              slideOffset = 0;
+              opacity = 1;
+            } else if (progress <= 0.91) {
+              const t = (progress - 0.886) / 0.024;
+              const easeT = t * t * (3 - 2 * t); // Smoothstep easing
+              slideOffset = -100 * easeT;
+              opacity = 1 - easeT;
+            } else {
+              slideOffset = -100;
+              opacity = 0;
+            }
           } else {
-            slideOffset = -100;
+            slideOffset = 100;
             opacity = 0;
           }
-        } else {
-          slideOffset = 100;
-          opacity = 0;
+        }
+
+        if (containerRef.current) {
+          containerRef.current.style.transform = `translateY(${slideOffset}vh)`;
+          containerRef.current.style.opacity = `${opacity}`;
+          containerRef.current.style.pointerEvents = opacity > 0.05 ? "auto" : "none";
+          containerRef.current.style.visibility = opacity > 0.01 ? "visible" : "hidden";
+        }
+
+        isVisibleRef.current = opacity > 0.01;
+
+        // Automatically handle navbar light-theme class toggle
+        const headerEl = document.querySelector(".desktop-navbar-fixed");
+        if (headerEl) {
+          const isGalleryActive = progress > 0.844 && progress <= 0.886;
+          headerEl.classList.toggle("light-theme", isGalleryActive);
         }
       }
+    });
 
-      if (containerRef.current) {
-        containerRef.current.style.transform = `translateY(${slideOffset}vh)`;
-        containerRef.current.style.opacity = `${opacity}`;
-        containerRef.current.style.pointerEvents = opacity > 0.05 ? "auto" : "none";
-        containerRef.current.style.visibility = opacity > 0.01 ? "visible" : "hidden";
-      }
-
-      // Automatically handle navbar light-theme class toggle
-      const headerEl = document.querySelector(".desktop-navbar-fixed");
-      if (headerEl) {
-        const isGalleryActive = progress > 0.844 && progress <= 0.886;
-        headerEl.classList.toggle("light-theme", isGalleryActive);
-      }
-    }
-  }));
+    return () => st.kill();
+  }, [isMobile]);
 
   // ── Drag handlers (mouse + touch) ─────────────────────────────────────────
   const handleDragStart = (clientX: number) => {
@@ -276,7 +280,13 @@ const GallerySection = forwardRef<GallerySectionHandle, GallerySectionProps>((pr
                     }
                   }}
                 >
-                  <img src={item.img} alt={item.title} />
+                  <Image
+                    src={item.img}
+                    alt={item.title}
+                    fill
+                    sizes="(max-width: 1024px) 320px, 520px"
+                    style={{ objectFit: "cover" }}
+                  />
 
                   {/* Caption overlay — visible only on active card */}
                   <div className="gallery-card-overlay">
@@ -332,7 +342,13 @@ const GallerySection = forwardRef<GallerySectionHandle, GallerySectionProps>((pr
               className={`gallery-thumb-wrapper ${idx === activeIdx ? "active" : ""}`}
               onClick={() => setActiveIdx(idx)}
             >
-              <img src={item.img} alt={`Thumbnail ${item.title}`} />
+              <Image
+                src={item.img}
+                alt={`Thumbnail ${item.title}`}
+                fill
+                sizes="90px"
+                style={{ objectFit: "cover" }}
+              />
             </div>
           ))}
 
@@ -386,7 +402,13 @@ const GallerySection = forwardRef<GallerySectionHandle, GallerySectionProps>((pr
             className="gallery-lightbox-content"
             onClick={(e) => e.stopPropagation()}
           >
-            <img src={lightboxImg} alt="Gallery fullscreen" />
+            <Image
+              src={lightboxImg || ""}
+              alt="Gallery fullscreen"
+              fill
+              sizes="100vw"
+              style={{ objectFit: "contain" }}
+            />
           </div>
 
           {/* Next in lightbox */}
@@ -407,8 +429,6 @@ const GallerySection = forwardRef<GallerySectionHandle, GallerySectionProps>((pr
       )}
     </>
   );
-});
-
-GallerySection.displayName = "GallerySection";
+};
 
 export default GallerySection;
